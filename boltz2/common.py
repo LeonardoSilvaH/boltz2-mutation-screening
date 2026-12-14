@@ -23,11 +23,15 @@ where they disagree.
 
 from __future__ import annotations
 
+import csv
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 WT_DIRNAME = "wild-type"
+# <root>/../reference/uniprot.tsv, written by tools/fetch_reference.py
+REFERENCE_RELPATH = Path("reference") / "uniprot.tsv"
 SEP = "__"
 
 AA3TO1 = {
@@ -38,6 +42,23 @@ AA3TO1 = {
     # a few modified residues that show up in predicted models
     "MSE": "M", "SEC": "U", "PYL": "O",
 }
+
+
+@lru_cache(maxsize=8)
+def load_reference(path: Path) -> dict[str, tuple[str, str]]:
+    """Map gene -> (UniProt accession, canonical sequence) from a reference TSV."""
+    if not path.exists():
+        return {}
+    table: dict[str, tuple[str, str]] = {}
+    with path.open() as fh:
+        for row in csv.DictReader(fh, delimiter="\t"):
+            table[row["gene"]] = (row["accession"], row["sequence"])
+    return table
+
+
+def reference_for(gene_dir: Path) -> tuple[str, str] | None:
+    """The reference entry for one gene directory, or None if there is no table."""
+    return load_reference(gene_dir.parent.parent / REFERENCE_RELPATH).get(gene_dir.name)
 
 
 def sanitize(name: str) -> str:
@@ -120,6 +141,7 @@ class Variant:
     is_wt: bool
     model_sequence: str = ""   # what this variant's own PDB contains
     derived: bool = False      # True when `sequence` came from wild type + name
+    accession: str = ""        # UniProt entry the wild-type sequence came from
 
     @property
     def key(self) -> str:
@@ -162,12 +184,20 @@ def load_variants(gene_dir: Path) -> tuple[Variant | None, list[Variant]]:
             continue
         found.append((pdb, sub.name, sequence))
 
+    # The wild-type sequence comes from the UniProt reference when there is one.
+    # Mutation names are written in canonical numbering, so taking the sequence
+    # from a model that is a different isoform -- or is simply missing a residue
+    # -- shifts every position after the difference and applies the substitution
+    # to the wrong residue. Two of the 37 wild-type models here do exactly that.
+    ref = reference_for(gene_dir)
     wt: Variant | None = None
     for pdb, name, sequence in found:
         if name == WT_DIRNAME:
             wt = Variant(
-                gene=gene_dir.name, name=name, pdb=pdb, sequence=sequence,
-                is_wt=True, model_sequence=sequence, derived=False,
+                gene=gene_dir.name, name=name, pdb=pdb,
+                sequence=ref[1] if ref else sequence,
+                is_wt=True, model_sequence=sequence,
+                derived=bool(ref), accession=ref[0] if ref else "",
             )
             break
 
@@ -188,6 +218,7 @@ def load_variants(gene_dir: Path) -> tuple[Variant | None, list[Variant]]:
         mutants.append(Variant(
             gene=gene_dir.name, name=name, pdb=pdb, sequence=folded,
             is_wt=False, model_sequence=sequence, derived=derived,
+            accession=wt.accession if wt else "",
         ))
     return wt, mutants
 

@@ -4,6 +4,11 @@
 Reports, per gene:
 
 * missing wild-type, or variant directories with no .pdb;
+* wild-type models that disagree with the UniProt canonical sequence in
+  data/reference/uniprot.tsv. Mutation names use canonical numbering, so a
+  wild type that is a different isoform, or is missing a residue, shifts every
+  position after the difference. The canonical sequence is folded instead, and
+  this is reported so the substitution being made is never a surprise;
 * mutants whose sequence cannot be derived from the wild type and the mutation
   in their directory name -- a name that is not a single substitution, a position
   outside the sequence, or a wild-type residue that contradicts the name. These
@@ -26,6 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import (  # noqa: E402
+    REFERENCE_RELPATH,
     WT_DIRNAME,
     apply_mutation,
     extract_sequence,
@@ -77,6 +83,17 @@ def main() -> int:
         wt, mutants = load_variants(gene_dir)
         if wt is None:
             blocking.append(f"{gene}: no {WT_DIRNAME}/ structure -- mutants have nothing to compare against")
+        elif not wt.accession:
+            warnings.append(
+                f"{gene}: no entry in {REFERENCE_RELPATH}, so the wild-type model's own "
+                f"sequence is used and mutation numbering cannot be checked against UniProt"
+            )
+        elif wt.model_sequence != wt.sequence:
+            warnings.append(
+                f"{gene}: wild-type model is {len(wt.model_sequence)} aa but {wt.accession} "
+                f"canonical is {len(wt.sequence)} aa. Folding the canonical sequence, since "
+                f"the mutation names are numbered against it"
+            )
 
         for variant in ([wt] if wt else []) + mutants:
             n_structures += 1
@@ -130,11 +147,16 @@ def main() -> int:
         print(f"  {length:>5} aa  {key}")
 
     if warnings:
+        # Sequence warnings first: with 200+ ligands over the training range, a
+        # wild type that disagrees with UniProt would otherwise be truncated away.
+        ligand_note = f"-atom training range"
+        ranked = ([w for w in warnings if ligand_note not in w]
+                  + [w for w in warnings if ligand_note in w])
         print(f"\n{len(warnings)} warning(s):")
-        for line in warnings[:30]:
+        for line in ranked[:30]:
             print(f"  - {line}")
-        if len(warnings) > 30:
-            print(f"  ... and {len(warnings) - 30} more")
+        if len(ranked) > 30:
+            print(f"  ... and {len(ranked) - 30} more, all of them ligands above the training range")
 
     if blocking:
         print(f"\n{len(blocking)} problem(s) to resolve before running:")

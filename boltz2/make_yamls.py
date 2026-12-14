@@ -113,6 +113,7 @@ def main() -> int:
                         else f"wild-type+{variant.name}"
                     ),
                     "model_agrees": int(variant.model_agrees),
+                    "accession": variant.accession,
                     "pdb": str(variant.pdb),
                 })
 
