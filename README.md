@@ -25,48 +25,13 @@ than assuming it.
 ## How it works
 
 Boltz-2 folds from *sequence*, not from a supplied structure. The AlphaFold models
-are therefore not the input — a sequence is, and the mutation travels inside it.
-
-The **wild-type** sequence comes from UniProt, via `data/reference/uniprot.tsv`.
-Each mutant's sequence is then built from it by applying the substitution named in
-its directory: `pS252W` means position 252 goes from S to W. No model is folded.
-
-This matters more than it sounds. Mutation names are numbered against the UniProt
-canonical sequence, so a wild type taken from a model is only safe if that model
-*is* the canonical sequence. Two of the 37 here are not:
-
-* **FGFR2**'s wild-type model is the IIIb splice isoform (`P21802-18`, 820 aa),
-  while its mutant was modelled on canonical `P21802` (821 aa). The two differ
-  across residues 314–428 — the alternative Ig-III exon — so wild type and mutant
-  were not even the same protein.
-* **MYC**'s wild-type model is missing Q11, which shifts every later position by
-  one. `P74` and `P75` are *both* prolines, so applying `pP74A` to that model
-  looks valid and silently mutates the wrong residue.
-
-The remaining 35 wild-type models match their canonical sequence exactly.
-
-`qc_structures.py` reports any wild type that disagrees with its reference, and
-refuses to run unless the canonical sequence really has the residue each mutation
-name claims, at the position it claims. Using canonical sequences also keeps every
-mutant exactly the same length as its wild type, which is what makes the shared MSA
-valid. The models are kept as provenance: `manifest.tsv` records the PDB each job
-came from, the `accession` its sequence came from, `sequence_source`, and whether
-the model agrees with what was folded (`model_agrees`).
-
-To rebuild the reference table (or after adding a gene):
-
-```bash
-python tools/fetch_reference.py --root data/consolidated_projects
-```
-
-If you would rather screen FGFR2 as the IIIb isoform than as canonical IIIc, replace
-that one row's sequence in `data/reference/uniprot.tsv` with `P21802-18` — the whole
-pipeline follows the table. Both isoforms share an identical kinase domain, so the
-drugs bind the same site either way; what matters is that wild type and mutant are
-the *same* isoform, which they previously were not.
+are therefore not the input — the sequence read back from their Cα atoms is, and the
+mutation travels inside it. The structures are still used: `qc_structures.py` checks
+each mutant really is a single substitution of its wild type, and `manifest.tsv`
+records which PDB each job came from.
 
 The one thing that makes this tractable is **MSA reuse**. Every chain needs an MSA,
-but there are only 37 distinct proteins, and mutants differ by exactly one residue. So the
+but there are only 37 distinct proteins, and mutants differ by one residue. So the
 MSA server is queried once per gene on the wild-type sequence, and each mutant's
 `.a3m` is derived by patching the query row — same length, so every alignment column
 stays valid. That is 37 searches instead of 5322.
@@ -160,21 +125,17 @@ when collecting results — hence `GENE__VARIANT__DRUG` encoded in the filename.
 
 ## Known data issues
 
-Checked against UniProt, the three structures that looked wrong were mostly the
-*wild types*, not the mutants:
+`qc_structures.py` currently reports three mutant models that are not clean single
+substitutions of their wild type and should be re-modelled before being trusted:
 
-| Variant | Finding | What is folded |
-|---|---|---|
-| `FGFR2/pS252W` | The mutant model is canonical `P21802` + S252W, exactly. The **wild type** is the IIIb isoform, 820 aa | canonical 821 aa + S252W |
-| `MYC/pP74A` | The mutant model is canonical `P01106` + P74A, exactly. The **wild type** is missing Q11 | canonical 454 aa + P74A |
-| `KIT/pD816Y` | Wild type is canonical. The **mutant** model is truncated at 869 of 976 residues | canonical 976 aa + D816Y |
+| Variant | Problem |
+|---|---|
+| `FGFR2/pS252W` | 821 aa vs 820, plus two unexplained changes at 314–315 |
+| `KIT/pD816Y` | 869 aa vs 976 — the model is truncated |
+| `MYC/pP74A` | 454 aa vs 453 — frame-shifted at the N-terminus |
 
-For FGFR2 and MYC the derived sequences now reproduce the existing mutant models
-byte for byte, which is independent confirmation that canonical numbering is what
-those names meant. Only `KIT/pD816Y`'s model is genuinely broken, and nothing folds
-it. AlphaFold DB has no mutant entries — it holds one model per canonical UniProt
-sequence — so there is nothing there to substitute for it; Boltz predicts that
-structure itself as part of each job.
+The pipeline does not silently mis-handle them: each falls back to its own MSA search
+instead of sharing the wild-type alignment.
 
 ## Running on a remote GPU server
 
