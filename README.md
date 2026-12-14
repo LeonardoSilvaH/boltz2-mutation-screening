@@ -25,13 +25,27 @@ than assuming it.
 ## How it works
 
 Boltz-2 folds from *sequence*, not from a supplied structure. The AlphaFold models
-are therefore not the input — the sequence read back from their Cα atoms is, and the
-mutation travels inside it. The structures are still used: `qc_structures.py` checks
-each mutant really is a single substitution of its wild type, and `manifest.tsv`
-records which PDB each job came from.
+are therefore not the input — a sequence is, and the mutation travels inside it.
+
+Only the **wild-type** sequence is read from a model (back from its Cα atoms, since
+these PDBs carry no SEQRES). Each mutant's sequence is then built from that wild type
+by applying the substitution named in its directory: `pS252W` means position 252 goes
+from S to W. The mutant's own model is never folded.
+
+That is deliberate. The mutants were modelled independently of their wild type, and
+three of them disagree with it — one truncated, two shifted by an inserted residue.
+Folding those models would have silently folded the wrong protein. The directory name
+plus the wild-type sequence is the more reliable statement of what was intended, and
+`qc_structures.py` refuses to proceed unless the wild type actually has the residue
+the name claims, at the position it claims. It also keeps every mutant exactly the
+same length as its wild type, which is what makes the shared MSA valid.
+
+The mutant models are kept as provenance: `manifest.tsv` records the PDB each job
+came from, where its sequence came from (`sequence_source`), and whether that model
+agrees with what was folded (`model_agrees`).
 
 The one thing that makes this tractable is **MSA reuse**. Every chain needs an MSA,
-but there are only 37 distinct proteins, and mutants differ by one residue. So the
+but there are only 37 distinct proteins, and mutants differ by exactly one residue. So the
 MSA server is queried once per gene on the wild-type sequence, and each mutant's
 `.a3m` is derived by patching the query row — same length, so every alignment column
 stays valid. That is 37 searches instead of 5322.
@@ -125,17 +139,19 @@ when collecting results — hence `GENE__VARIANT__DRUG` encoded in the filename.
 
 ## Known data issues
 
-`qc_structures.py` currently reports three mutant models that are not clean single
-substitutions of their wild type and should be re-modelled before being trusted:
+Three mutant models disagree with their wild type. They do **not** block a run and do
+not affect the predictions, because the model is not what gets folded — but the models
+themselves should be re-run before anyone uses them as structures:
 
-| Variant | Problem |
-|---|---|
-| `FGFR2/pS252W` | 821 aa vs 820, plus two unexplained changes at 314–315 |
-| `KIT/pD816Y` | 869 aa vs 976 — the model is truncated |
-| `MYC/pP74A` | 454 aa vs 453 — frame-shifted at the N-terminus |
+| Variant | The model | What is folded instead |
+|---|---|---|
+| `FGFR2/pS252W` | 821 aa vs 820 — an extra residue, and the rest shifted after it | 820 aa, wild type with S252W |
+| `KIT/pD816Y` | 869 aa vs 976 — truncated, the last 107 residues are missing | 976 aa, wild type with D816Y |
+| `MYC/pP74A` | 454 aa vs 453 — an extra Q at position 11 shifts everything after it | 453 aa, wild type with P74A |
 
-The pipeline does not silently mis-handle them: each falls back to its own MSA search
-instead of sharing the wild-type alignment.
+In all three the substitution itself is correct in the model; it is the surrounding
+sequence that drifted. `qc_structures.py` reports them as warnings naming the exact
+difference, so they stay visible without stopping the run.
 
 ## Running on a remote GPU server
 

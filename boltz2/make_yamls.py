@@ -105,6 +105,14 @@ def main() -> int:
                     "is_wt": int(variant.is_wt),
                     "drug": drug,
                     "length": len(variant.sequence),
+                    # Where the folded sequence came from, so a result can always
+                    # be traced back: the model itself, or wild type + mutation.
+                    "sequence_source": (
+                        "model" if not variant.derived
+                        else "wild-type" if variant.is_wt
+                        else f"wild-type+{variant.name}"
+                    ),
+                    "model_agrees": int(variant.model_agrees),
                     "pdb": str(variant.pdb),
                 })
 

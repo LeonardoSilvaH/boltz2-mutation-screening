@@ -4,9 +4,13 @@
 Reports, per gene:
 
 * missing wild-type, or variant directories with no .pdb;
-* mutants whose sequence is not a clean single substitution of the wild-type
-  (truncated models, frame shifts, extra changes) -- these cannot share the
-  wild-type MSA and are usually a modelling mistake worth fixing first;
+* mutants whose sequence cannot be derived from the wild type and the mutation
+  in their directory name -- a name that is not a single substitution, a position
+  outside the sequence, or a wild-type residue that contradicts the name. These
+  are blocking, because there is then no trustworthy statement of what to fold;
+* mutants whose own model disagrees with that derived sequence. These are only
+  warnings: the model is not an input to Boltz, so a truncated or shifted model
+  does not affect the prediction. It is still worth knowing about;
 * unknown residues ('X') in a sequence;
 * ligands RDKit cannot parse, and ligands over Boltz-2's 128-atom affinity limit;
 * the largest proteins, which are the ones at risk of exhausting GPU memory.
@@ -21,23 +25,29 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import WT_DIRNAME, extract_sequence, iter_gene_dirs, load_variants  # noqa: E402
+from common import (  # noqa: E402
+    WT_DIRNAME,
+    apply_mutation,
+    extract_sequence,
+    iter_gene_dirs,
+    load_variants,
+)
 
 AFFINITY_ATOM_LIMIT = 128
 AFFINITY_RECOMMENDED = 56
 
 
-def describe_difference(wt: str, mut: str) -> str:
-    """Summarise how a mutant sequence departs from the wild-type."""
-    if len(wt) != len(mut):
-        return f"length {len(mut)} vs wild-type {len(wt)}"
-    diffs = [(i + 1, a, b) for i, (a, b) in enumerate(zip(wt, mut)) if a != b]
-    if len(diffs) == 1:
-        return ""
+def describe_difference(expected: str, model: str) -> str:
+    """Summarise how a variant's own model departs from the sequence to be folded."""
+    if len(model) != len(expected):
+        extra = len(model) - len(expected)
+        how = "truncated by" if extra < 0 else "longer by"
+        return f"model is {len(model)} aa, {how} {abs(extra)} vs the {len(expected)} aa folded"
+    diffs = [(i + 1, a, b) for i, (a, b) in enumerate(zip(expected, model)) if a != b]
     if not diffs:
-        return "identical to wild-type"
+        return ""
     shown = ", ".join(f"{a}{i}{b}" for i, a, b in diffs[:5])
-    return f"{len(diffs)} substitutions ({shown}{', ...' if len(diffs) > 5 else ''})"
+    return f"model differs at {len(diffs)} position(s) ({shown}{', ...' if len(diffs) > 5 else ''})"
 
 
 def main() -> int:
@@ -75,10 +85,28 @@ def main() -> int:
                 warnings.append(
                     f"{variant.key}: {variant.sequence.count('X')} unknown residue(s) in the sequence"
                 )
-            if wt is not None and not variant.is_wt:
-                note = describe_difference(wt.sequence, variant.sequence)
-                if note:
-                    blocking.append(f"{gene}/{variant.name}: {note}")
+            if variant.is_wt:
+                continue
+            if not variant.derived:
+                if wt is None:
+                    reason = f"no {WT_DIRNAME}/ to derive it from"
+                else:
+                    try:
+                        apply_mutation(wt.sequence, variant.name)
+                        reason = "unknown"            # cannot happen; derived would be True
+                    except ValueError as exc:
+                        reason = str(exc)
+                blocking.append(
+                    f"{gene}/{variant.name}: cannot derive the sequence -- {reason}; "
+                    f"falling back to this model's own sequence"
+                )
+                continue
+            note = describe_difference(variant.sequence, variant.model_sequence)
+            if note:
+                warnings.append(
+                    f"{gene}/{variant.name}: {note}. The folded sequence comes from the "
+                    f"wild type plus {variant.name}, so this does not affect the prediction."
+                )
 
         ligands = 0
         for sdf in sorted(gene_dir.glob("*.sdf")):

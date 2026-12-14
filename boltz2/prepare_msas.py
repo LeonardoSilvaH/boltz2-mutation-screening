@@ -7,8 +7,10 @@ would mean thousands of calls to api.colabfold.com. Instead we search once per
 gene on the wild-type sequence and derive each mutant's .a3m from it by patching
 the query row -- same length, so every alignment column stays valid.
 
-A variant whose sequence is not the same length as its wild-type (a truncated or
-frame-shifted model) cannot share the alignment and gets its own search.
+Mutant sequences are built from the wild type plus the substitution in their
+directory name (see common.py), so they are always the same length as the wild
+type and the retarget always applies. The per-variant fallback search below is a
+safety net for a gene whose names cannot be parsed, not an expected path.
 
 Usage::
 
