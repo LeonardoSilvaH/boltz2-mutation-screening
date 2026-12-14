@@ -137,6 +137,16 @@ substitutions of their wild type and should be re-modelled before being trusted:
 The pipeline does not silently mis-handle them: each falls back to its own MSA search
 instead of sharing the wild-type alignment.
 
+To rebuild just these three — each is refolded as its own wild type plus the single
+substitution in its directory name, and the old model is kept as `*.superseded`:
+
+```bash
+python tools/fix_broken_mutants.py --root data/consolidated_projects --dry-run
+python tools/fix_broken_mutants.py --root data/consolidated_projects
+```
+
+It needs a GPU and the Boltz environment. Nothing else in the dataset is touched.
+
 ## Running on a remote GPU server
 
 The repository is public, so no credentials are needed to clone it:
