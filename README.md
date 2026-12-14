@@ -125,27 +125,40 @@ when collecting results — hence `GENE__VARIANT__DRUG` encoded in the filename.
 
 ## Known data issues
 
-`qc_structures.py` currently reports three mutant models that are not clean single
-substitutions of their wild type and should be re-modelled before being trusted:
+Three mutant models were not clean single substitutions of their wild type, and have
+been rebuilt from AlphaFold DB. Each wild type here turns out to be an annotated
+UniProt isoform with its own AFDB model, which is what made this possible:
 
-| Variant | Problem |
-|---|---|
-| `FGFR2/pS252W` | 821 aa vs 820, plus two unexplained changes at 314–315 |
-| `KIT/pD816Y` | 869 aa vs 976 — the model is truncated |
-| `MYC/pP74A` | 454 aa vs 453 — frame-shifted at the N-terminus |
+| Variant | The old model | Rebuilt from |
+|---|---|---|
+| `FGFR2/pS252W` | 821 aa — modelled on canonical `P21802`, a different isoform than its own wild type | `AF-P21802-18` (820 aa) + S252W |
+| `KIT/pD816Y` | 869 aa — truncated, the last 107 residues missing | `AF-P10721` (976 aa) + D816Y |
+| `MYC/pP74A` | 454 aa — modelled on canonical `P01106` | `AF-P01106-3` (453 aa) + P73A |
 
-The pipeline does not silently mis-handle them: each falls back to its own MSA search
-instead of sharing the wild-type alignment.
+The superseded models are kept beside the new ones as `ranked_0.pdb.superseded`.
 
-To rebuild just these three — each is refolded as its own wild type plus the single
-substitution in its directory name, and the old model is kept as `*.superseded`:
+**On the MYC position.** Our wild type is isoform 3, which lacks canonical Q11, so
+canonical numbering runs one ahead of it from residue 11 on. The old mutant model was
+canonical + P74A, which tells us the name is written in canonical numbering — and
+canonical 74 is position **73** here. Both 73 and 74 are prolines in this isoform, so
+either would have passed a residue check silently. To use 74 instead:
+`--position MYC/pP74A=74`.
+
+To redo this, or after adding a variant:
 
 ```bash
 python tools/fix_broken_mutants.py --root data/consolidated_projects --dry-run
-python tools/fix_broken_mutants.py --root data/consolidated_projects
+python tools/fix_broken_mutants.py --root data/consolidated_projects --from-afdb \
+    --position MYC/pP74A=73
 ```
 
-It needs a GPU and the Boltz environment. Nothing else in the dataset is touched.
+`--from-afdb` needs only a network connection. Without it the tool folds the corrected
+sequence with Boltz instead, which needs a GPU. Either way nothing else is touched.
+
+One caveat on the rebuilt files: the substituted residue carries backbone and CB only,
+because no side chain was repacked. Boltz folds from the sequence and never reads these
+coordinates, so predictions are unaffected — but repack that residue before using the
+files as structures.
 
 ## Running on a remote GPU server
 
