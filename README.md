@@ -7,6 +7,47 @@ every pair, so each mutant can be compared directly against its wild-type counte
 **Scale:** 37 genes · 228 structures (191 mutants + 37 wild-type) · 137 unique drugs ·
 **5322 protein × ligand jobs.**
 
+## Quickstart on the server
+
+Every command below runs from the repository root, with the environment activated.
+Each step is resumable: re-running it skips whatever is already done.
+
+```bash
+cd ~/boltz2-mutation-screening && git pull
+source ~/envs/boltz2/bin/activate
+```
+
+```bash
+python boltz2/qc_structures.py --root data/consolidated_projects
+```
+
+```bash
+python boltz2/prepare_msas.py --root data/consolidated_projects --work boltz2_work
+```
+
+```bash
+python boltz2/make_yamls.py --root data/consolidated_projects --work boltz2_work
+```
+
+```bash
+bash boltz2/run_boltz.sh -w boltz2_work -o boltz2_out
+```
+
+```bash
+python boltz2/collect_results.py --work boltz2_work --out boltz2_out
+```
+
+Steps 1–3 need no GPU; step 4 is the only one that does, and it is the long one.
+First time through, do one gene before committing the whole set:
+
+```bash
+python boltz2/prepare_msas.py --root data/consolidated_projects --work boltz2_work --gene ACVR1
+```
+
+If the environment does not exist yet, build it first — see
+[Running on a remote GPU server](#running-on-a-remote-gpu-server). Each step is
+explained under [Running it](#running-it).
+
 ## Contents
 
 ```
