@@ -123,6 +123,12 @@ python boltz2/collect_results.py --work boltz2_work --out boltz2_out
 `results.csv` has one row per job; `deltas.csv` has one row per (gene, mutant, drug)
 with the wild-type subtracted out.
 
+Both land in `boltz2_work/`, which is **gitignored** — so `git push` on its own
+publishes nothing. To publish them, copy the two CSVs into `results/`, which is
+tracked; see [results/README.md](results/README.md). The predicted structures
+under `boltz2_out/` are far too large for the repository and stay where they were
+produced.
+
 ## Reading the numbers
 
 `affinity_pred_value` is **log₁₀(IC50) with IC50 in µM**, so *lower is tighter*, and a
